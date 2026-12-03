@@ -27,7 +27,15 @@ export class JwtAuthGuard implements CanActivate {
     request.user = await this.authService.currentUser(
       authorization.slice('Bearer '.length),
     );
-    if (!request.user.roles.includes('PLATFORM_SUPER_ADMIN')) {
+    // Platform billing recovery must remain accessible when a tenant subscription is inactive.
+    // PlatformAdminGuard still enforces the required global role for these routes.
+    const isPlatformAdminRoute =
+      request.path === '/api/v1/platform-admin' ||
+      request.path.startsWith('/api/v1/platform-admin/');
+    if (
+      !isPlatformAdminRoute &&
+      !request.user.roles.includes('PLATFORM_SUPER_ADMIN')
+    ) {
       const memberships = await this.prisma.organizationUser.findMany({ where: { userId: request.user.id }, include: { organization: { include: { subscription: { include: { invoices: { where: { status: { in: ['PENDING', 'OVERDUE'] }, dueDate: { lte: new Date() } }, select: { id: true }, take: 1 } } } } } } });
       if (memberships.length > 1) throw new ForbiddenException('Ambiguous organization membership. Contact support.');
       // Customer/supplier principals may resolve organization through their profile.
